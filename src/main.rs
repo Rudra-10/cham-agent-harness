@@ -1,9 +1,19 @@
 use std::io;
 use std::io::Write;
 
+enum Role {
+    User,
+    Assistant,
+}
+
+struct Message {
+    role: Role,
+    text: String,
+}
+
 fn main() {
     println!("==============Cham v0.1.0=========");
-    let mut history: Vec<String> = Vec::new();
+    let mut history: Vec<Message> = Vec::new();
     loop {
         print!("You >> ");
         io::stdout().flush().expect("Failed to flush");
@@ -26,14 +36,26 @@ fn main() {
             print_history(&history);
             continue;
         }
-        println!("Agent >> You said: {input}");
-        history.push(input.to_owned());
+        let reply = format!("You said: {input}");   // format! builds the string that can be used later
+        println!("Agent >> {reply}");
+        history.push(Message {
+            role: Role::User,
+            text: input.to_owned(),
+        });
+        history.push(Message {
+            role: Role::Assistant,
+            text: reply,
+        });
     }
     println!("Session terminated!");
 }
 
-fn print_history(messages: &[String]) {
-    for message in messages  {
-        println!("{message}");
+fn print_history(messages: &[Message]) {
+    for message in messages {
+        let label = match message.role {
+            Role::User => "You",
+            Role::Assistant => "Agent",
+        };
+        println!("{label} >> {}", message.text);
     }
 }
