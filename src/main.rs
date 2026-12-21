@@ -3,6 +3,7 @@ use std::io::Write;
 
 fn main() {
     println!("==============Cham v0.1.0=========");
+    let mut history: Vec<String> = Vec::new();
     loop {
         print!("You >> ");
         io::stdout().flush().expect("Failed to flush");
@@ -21,7 +22,18 @@ fn main() {
         if input.is_empty() {
             continue;
         }
+        if input == "history" {
+            print_history(&history);
+            continue;
+        }
         println!("Agent >> You said: {input}");
+        history.push(input.to_owned());
     }
     println!("Session terminated!");
+}
+
+fn print_history(messages: &[String]) {
+    for message in messages  {
+        println!("{message}");
+    }
 }
