@@ -14,6 +14,9 @@ struct Message {
 fn main() {
     println!("==============Cham v0.1.0=========");
     let mut history: Vec<Message> = Vec::new();
+
+    println!("{:?}", ask_ollama("What is a Rust vector?"));
+
     loop {
         print!("You >> ");
         io::stdout().flush().expect("Failed to flush");
@@ -58,4 +61,15 @@ fn print_history(messages: &[Message]) {
         };
         println!("{label} >> {}", message.text);
     }
+}
+
+
+fn ask_ollama(prompt: &str) -> Result<String, reqwest::Error> {  // function can return either error or the answer in string format
+    let body = serde_json::json!({                                //serde tells rust to convert to and from data formats
+        "model" : "qwen2.5-coder:1.5b",             //here we are using serde_json and  serde_json::json! builds the request data directly to be sent to ollama
+        "messages" : [{"role": "user", "content": prompt}],  //reqwest send the HTTP requests and receives responses
+        "stream" : false
+    });
+    
+    Ok(body.to_string())
 }
