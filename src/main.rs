@@ -91,3 +91,24 @@ fn ask_ollama(prompt: &str) -> Result<String, reqwest::Error> {  // function can
     let reply: ChatResponse = response.json()?;
     Ok(reply.message.content)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::ChatResponse;
+
+    #[test]
+    fn decodes_assistant_reply() {     //testing valid reply decoding
+        let json = r#"{"message":{"content":"hello"}}"#;
+        let reply = serde_json::from_str::<ChatResponse>(json).expect("response with message content should decode");
+
+        assert_eq!(reply.message.content, "hello");
+    }
+
+    #[test]
+    fn rejects_response_without_message_content() {    //a required field is missing
+        let json = r#"{"message":{}}"#;
+
+        assert!(serde_json::from_str::<ChatResponse>(json).is_err());
+    }
+}
