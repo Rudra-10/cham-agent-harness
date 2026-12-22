@@ -15,7 +15,10 @@ fn main() {
     println!("==============Cham v0.1.0=========");
     let mut history: Vec<Message> = Vec::new();
 
-    println!("{:?}", ask_ollama("What is a Rust vector?"));
+    match ask_ollama("What is Rust vector ?") {
+        Ok(reply) => println!("Agent >> {reply}"),
+        Err(error) => eprintln!("Ollama request failed: {error}"),
+    }
 
     loop {
         print!("You >> ");
@@ -63,6 +66,15 @@ fn print_history(messages: &[Message]) {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct ChatMessage {
+    content: String,
+}
+
+#[derive(serde::Deserialize)]
+struct ChatResponse {
+    message: ChatMessage,
+}
 
 fn ask_ollama(prompt: &str) -> Result<String, reqwest::Error> {  // function can return either error or the answer in string format
     let body = serde_json::json!({                                //serde tells rust to convert to and from data formats
@@ -71,5 +83,11 @@ fn ask_ollama(prompt: &str) -> Result<String, reqwest::Error> {  // function can
         "stream" : false
     });
     
-    Ok(body.to_string())
+    
+    let client = reqwest::blocking::Client::new();
+    let request = client.post("http://127.0.0.1:11434/api/chat");
+    let response = request.json(&body).timeout(std::time::Duration::from_secs(120)).send()?.error_for_status()?; // Send the JSON request to Ollama with a 120-second timeout.
+                                                                                                                  // Return early if sending fails or Ollama returns a 4xx or 5xx status.
+    let reply: ChatResponse = response.json()?;
+    Ok(reply.message.content)
 }
