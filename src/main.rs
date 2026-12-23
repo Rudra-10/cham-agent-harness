@@ -15,11 +15,6 @@ fn main() {
     println!("==============Cham v0.1.0=========");
     let mut history: Vec<Message> = Vec::new();
 
-    match ask_ollama("What is Rust vector ?") {
-        Ok(reply) => println!("Agent >> {reply}"),
-        Err(error) => eprintln!("Ollama request failed: {error}"),
-    }
-
     loop {
         print!("You >> ");
         io::stdout().flush().expect("Failed to flush");
@@ -42,16 +37,26 @@ fn main() {
             print_history(&history);
             continue;
         }
-        let reply = format!("You said: {input}");   // format! builds the string that can be used later
+
+        let reply = match ask_ollama(input) {
+            Ok(reply) => reply,
+            Err(error) => {
+                eprintln!("Ollama request failed: {error}");
+                continue;
+            }
+        };
+        
         println!("Agent >> {reply}");
         history.push(Message {
             role: Role::User,
             text: input.to_owned(),
         });
+
         history.push(Message {
             role: Role::Assistant,
             text: reply,
         });
+
     }
     println!("Session terminated!");
 }
