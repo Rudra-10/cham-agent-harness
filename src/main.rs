@@ -38,7 +38,7 @@ fn main() {
             continue;
         }
 
-        let reply = match ask_ollama(input) {
+        let reply = match ask_ollama(&history, input) {
             Ok(reply) => reply,
             Err(error) => {
                 eprintln!("Ollama request failed: {error}");
@@ -81,11 +81,27 @@ struct ChatResponse {
     message: ChatMessage,
 }
 
-fn ask_ollama(prompt: &str) -> Result<String, reqwest::Error> {  // function can return either error or the answer in string format
-    let body = serde_json::json!({                                //serde tells rust to convert to and from data formats
-        "model" : "qwen2.5-coder:1.5b",             //here we are using serde_json and  serde_json::json! builds the request data directly to be sent to ollama
-        "messages" : [{"role": "user", "content": prompt}],  //reqwest send the HTTP requests and receives responses
-        "stream" : false
+fn ask_ollama(history: &[Message], prompt: &str) -> Result<String, reqwest::Error> {
+    const MAX_HISTORY_MESSAGES: usize = 8;
+    let start = history.len().saturating_sub(MAX_HISTORY_MESSAGES);
+    let mut messages = Vec::new();
+
+    for message in &history[start..] {
+        let role = match message.role {
+            Role::User => "user",
+            Role::Assistant => "assistant",
+        };
+        messages.push(serde_json::json!({
+            "role": role,
+            "content": &message.text,
+        }));
+    }
+    messages.push(serde_json::json!({"role": "user", "content": prompt}));
+
+    let body = serde_json::json!({
+        "model": "qwen2.5-coder:1.5b",
+        "messages": messages,
+        "stream": false,
     });
     
     
