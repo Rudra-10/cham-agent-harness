@@ -19,19 +19,11 @@ pub(super) struct ChatResponse {
     pub(super) total_duration: Option<u64>,
 }
 
-pub(super) fn ask_ollama(
-    history: &[Message],
-    prompt: &str,
-) -> Result<ChatResponse, reqwest::Error> {
+pub(super) fn ask_ollama( history: &[Message], prompt: &str,) -> Result<ChatResponse, reqwest::Error> {
     request_chat(CHAT_URL, Duration::from_secs(120), history, prompt)
 }
 
-fn request_chat(
-    endpoint: &str,
-    timeout: Duration,
-    history: &[Message],
-    prompt: &str,
-) -> Result<ChatResponse, reqwest::Error> {
+fn request_chat( endpoint: &str, timeout: Duration, history: &[Message], prompt: &str,) -> Result<ChatResponse, reqwest::Error> {
     let start = history.len().saturating_sub(MAX_HISTORY_MESSAGES);
     let mut messages = Vec::new();
 
