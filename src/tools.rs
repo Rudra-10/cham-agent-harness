@@ -1,5 +1,8 @@
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::io::Read;
+
+const MAX_FILE_BYTES: usize = 16 * 1024;
 
 pub(super) fn resolve_workspace_file(root: &Path, requested: &Path) -> io::Result<PathBuf> {
     if requested.as_os_str().is_empty() {
@@ -40,6 +43,28 @@ pub(super) fn resolve_workspace_file(root: &Path, requested: &Path) -> io::Resul
 
     Ok(resolved_file)
 }
+
+pub(super) fn read_workspace_file(root: &Path, requested: &Path) -> io::Result<String>
+{
+
+    let path = resolve_workspace_file(root, requested)?;
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+
+    file.take((MAX_FILE_BYTES + 1) as u64)
+    .read_to_end(&mut bytes)?;
+
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(io::Error::new(
+        io::ErrorKind::InvalidData,
+        "file exceeds the 16 KiB limit",
+        ));
+    }
+
+    String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+
+}
+
 
 #[cfg(test)]
 mod tests {
