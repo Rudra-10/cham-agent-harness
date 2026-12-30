@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use serde_json::{Value, json};
+
 use super::{Message, Role};
 
 const CHAT_URL: &str = "http://127.0.0.1:11434/api/chat";
@@ -9,6 +11,55 @@ const MAX_HISTORY_MESSAGES: usize = 8;
 #[derive(serde::Deserialize)]
 pub(super) struct ChatMessage {
     pub(super) content: String,
+    #[serde(default)]
+    pub(super) tool_calls: Vec<ToolCall>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(super) struct ToolCall {
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub(super) kind: Option<String>,
+    pub(super) function: ToolFunction,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(super) struct ToolFunction {
+    pub(super) name: String,
+    #[serde(default)]
+    pub(super) arguments: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    index: Option<usize>,
+}
+
+impl ToolCall {
+    pub(super) fn from_text(content: &str) -> Option<Self> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct TextCall {
+            name: String,
+            arguments: serde_json::Map<String, Value>,
+        }
+
+        let content = content.trim();
+        let json = content
+            .strip_prefix("```json")
+            .and_then(|body| body.strip_suffix("```"))
+            .or_else(|| {
+                content
+                    .strip_prefix("<tool_call>")
+                    .and_then(|body| body.strip_suffix("</tool_call>"))
+            })
+            .unwrap_or(content);
+        let call: TextCall = serde_json::from_str(json).ok()?;
+        Some(Self {
+            kind: Some("function".into()),
+            function: ToolFunction {
+                name: call.name,
+                arguments: Value::Object(call.arguments),
+                index: None,
+            },
+        })
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -19,11 +70,7 @@ pub(super) struct ChatResponse {
     pub(super) total_duration: Option<u64>,
 }
 
-pub(super) fn ask_ollama( history: &[Message], prompt: &str,) -> Result<ChatResponse, reqwest::Error> {
-    request_chat(CHAT_URL, Duration::from_secs(120), history, prompt)
-}
-
-fn request_chat( endpoint: &str, timeout: Duration, history: &[Message], prompt: &str,) -> Result<ChatResponse, reqwest::Error> {
+pub(super) fn initial_messages(history: &[Message], prompt: &str) -> Vec<Value> {
     let start = history.len().saturating_sub(MAX_HISTORY_MESSAGES);
     let mut messages = Vec::new();
 
@@ -32,20 +79,38 @@ fn request_chat( endpoint: &str, timeout: Duration, history: &[Message], prompt:
             Role::User => "user",
             Role::Assistant => "assistant",
         };
-        messages.push(serde_json::json!({
+        messages.push(json!({
             "role": role,
             "content": &message.text,
         }));
     }
-    messages.push(serde_json::json!({"role": "user", "content": prompt}));
+    messages.push(json!({"role": "user", "content": prompt}));
+    messages
+}
 
-    let body = serde_json::json!({
+pub(super) fn ask_ollama(
+    messages: &[Value],
+    tools: &Value,
+) -> Result<ChatResponse, reqwest::Error> {
+    request_chat(CHAT_URL, Duration::from_secs(120), messages, tools)
+}
+
+fn request_chat(
+    endpoint: &str,
+    timeout: Duration,
+    messages: &[Value],
+    tools: &Value,
+) -> Result<ChatResponse, reqwest::Error> {
+    let body = json!({
         "model": MODEL,
         "messages": messages,
         "stream": false,
+        "tools": tools,
+        "options": {"num_predict": 512, "temperature": 0},
     });
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(timeout)
         .build()?;
     client
@@ -65,7 +130,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{ChatResponse, Message, Role, request_chat};
+    use super::{ChatResponse, Message, Role, initial_messages, request_chat};
 
     const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -104,7 +169,9 @@ mod tests {
             r#"{"message":{"content":"hello"},"prompt_eval_count":12,"eval_count":2,"total_duration":3000000}"#,
         );
 
-        let reply = request_chat(&endpoint, TEST_TIMEOUT, &history, "follow-up");
+        let tools = crate::tools::definitions();
+        let messages = initial_messages(&history, "follow-up");
+        let reply = request_chat(&endpoint, TEST_TIMEOUT, &messages, &tools);
         let body = server.join().expect("mock server should finish");
         let reply = reply.expect("mock response should decode");
         let mut expected: Vec<_> = (2..10)
@@ -117,6 +184,7 @@ mod tests {
 
         assert_eq!(body["model"], "qwen2.5-coder:1.5b");
         assert_eq!(body["stream"], false);
+        assert_eq!(body["tools"], tools);
         assert_eq!(body["messages"], json!(expected));
         assert_eq!(reply.message.content, "hello");
         assert_eq!(reply.prompt_eval_count, Some(12));
@@ -127,7 +195,12 @@ mod tests {
     #[test]
     fn reports_backend_http_error() {
         let (endpoint, server) = mock_server("503 Service Unavailable", "{}");
-        let reply = request_chat(&endpoint, TEST_TIMEOUT, &[], "hello");
+        let reply = request_chat(
+            &endpoint,
+            TEST_TIMEOUT,
+            &initial_messages(&[], "hello"),
+            &json!([]),
+        );
         server.join().expect("mock server should finish");
 
         assert!(
@@ -141,7 +214,12 @@ mod tests {
         let endpoint = format!("http://{}/api/chat", listener.local_addr().unwrap());
         drop(listener);
 
-        let reply = request_chat(&endpoint, TEST_TIMEOUT, &[], "hello");
+        let reply = request_chat(
+            &endpoint,
+            TEST_TIMEOUT,
+            &initial_messages(&[], "hello"),
+            &json!([]),
+        );
         assert!(matches!(reply, Err(error) if error.is_connect()));
     }
 

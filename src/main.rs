@@ -1,3 +1,4 @@
+mod agent;
 mod ollama;
 mod tools;
 
@@ -14,7 +15,8 @@ struct Message {
     text: String,
 }
 
-fn main() {
+fn main() -> io::Result<()> {
+    let workspace = std::env::current_dir()?.canonicalize()?;
     println!("==============Cham v0.1.0=========");
     let mut history: Vec<Message> = Vec::new();
 
@@ -41,10 +43,10 @@ fn main() {
             continue;
         }
 
-        let reply = match ollama::ask_ollama(&history, input) {
+        let reply = match agent::run_turn(&workspace, &history, input) {
             Ok(reply) => reply,
             Err(error) => {
-                eprintln!("Ollama request failed: {error}");
+                eprintln!("Agent turn failed: {error}");
                 continue;
             }
         };
@@ -62,6 +64,7 @@ fn main() {
         });
     }
     println!("Session terminated!");
+    Ok(())
 }
 
 fn print_usage(reply: &ollama::ChatResponse) {
